@@ -27,6 +27,7 @@ Model-agnostic, role-free worker design: isolates all swarm chatter inside backg
   <a href="#install">Install</a> ·
   <a href="#why-deepswarm">Why DeepSwarm</a> ·
   <a href="#architecture">Architecture</a> ·
+  <a href="#subagent-count">Subagent Count</a> ·
   <a href="#needs-you-inbox">Needs-You Inbox</a> ·
   <a href="#dynamic-reasoning">Dynamic Reasoning</a> ·
   <a href="#agent-compatibility">Compatibility</a> ·
@@ -120,6 +121,30 @@ Modeled after the companion [workflow breakdown](https://x.com/ryanvogel/status/
 
 ---
 
+## Subagent Count
+
+Specify how many parallel worker subagents (`WORKER_COUNT`) to split the task across — either **before your prompt** right after the `/` command or **inline inside your prompt**. Omit it to let DeepSwarm auto-size (`auto`, 1 worker per disjoint file/module).
+
+```text
+/deepswarm 4 Build the REST API routes, validation, storage layer, and tests
+/deepswarm --agents 6 Refactor auth and billing modules
+/deepswarm Split this dashboard redesign across 3 subagents
+/deepswarm Bu projeyi 5 subagent ile refactor et
+```
+
+Accepted forms: leading `N`, `xN`, `Nx`, `-n N`, `--agents N`, `agents=N`, or inline counts paired with `subagent(s)` / `agent(s)` / `worker(s)` / `ajan`. Domain numbers (like *"4 columns"* or *"port 8080"*) are never mistaken for worker count.
+
+| Case | How tasks are partitioned |
+| :--- | :--- |
+| **`N == slices`** | 1 disjoint file/module per worker. |
+| **`N < slices`** | Cohesive files are bundled into **exactly `N`** balanced, non-overlapping partitions (concurrency never exceeds `N`). |
+| **`N > slices`** | Large deliverables split only along clean independent files/tests; two `read-write` workers **never** edit the same file in the same wave. If only `K < N` disjoint units exist, the wave caps at `K` and reports `K/N` in `[FINAL_REPORT]`. |
+| **Audit & patch waves** | Audit bundles stay `<= N`; patch passes spawn only as many workers as needed for confirmed defects (`<= N`, zero idle workers). |
+
+Each partition still receives its own dynamically chosen **`low` / `high` / `max`** reasoning level.
+
+---
+
 ## `needs you` Inbox
 
 When an Orchestrator genuinely requires human intervention, it emits `[NEEDS_YOU]` **exactly once** with a deterministic ID and deduplication key, **forgets about reminding you**, parks *only* dependent tasks, and keeps executing everything unblocked.
@@ -172,11 +197,11 @@ Both the **Main Session** and the **Orchestrator** pick the **lowest** reasoning
 <details>
 <summary>Message protocol envelopes</summary>
 
-- **`[ORCH_BRIEF]`** (`Main → Orchestrator`): `MAIN_SESSION_ID`, `ORCH_LABEL`, `REASONING`, `WORKER_REASONING_POLICY`, `GOAL`, `SCOPE`, `CONSTRAINTS`
+- **`[ORCH_BRIEF]`** (`Main → Orchestrator`): `MAIN_SESSION_ID`, `ORCH_LABEL`, `WORKER_COUNT` (`<N | auto>`), `REASONING`, `WORKER_REASONING_POLICY`, `GOAL`, `SCOPE`, `CONSTRAINTS`
 - **`[WORKER_BRIEF]`** (`Orchestrator → Worker`, never includes `MAIN_SESSION_ID`): `REASONING`, `ACCESS` (`read-write | read-only`), `OWNED_FILES`, `CONTRACT`, `TASK`
 - **`[NEEDS_YOU]`** (`Orchestrator → Main`, once per unique `id`/`key`): `id`, `key`, `orch`, `type`, `ask`, `blocks`, `options`
 - **`[HUMAN_RESOLUTION]`** (`Main → Orchestrator`): `id`, `status` (`resolved | skipped | cancelled`), `response`
-- **`[FINAL_REPORT]`** (`Orchestrator → Main`, once at completion): `orch`, `orch_reasoning`, `status`, `summary`, `files`, `workers` *(total + `low`/`high`/`max` counts)*, `checks`, `escalations_resolved`, `skipped`, `risks`
+- **`[FINAL_REPORT]`** (`Orchestrator → Main`, once at completion): `orch`, `orch_reasoning`, `worker_budget`, `status`, `summary`, `files`, `workers` *(total + `low`/`high`/`max` counts + `K/N` cap note if applicable)*, `checks`, `escalations_resolved`, `skipped`, `risks`
 - **Pull-only / Failure**: `[STATUS_QUERY]` → `[STATUS_REPLY]` and `[ORCH_FAILED]`
 
 See [`skills/deepswarm/SKILL.md`](./skills/deepswarm/SKILL.md) for the full specification and subagent system prompts.
@@ -202,7 +227,9 @@ See [`skills/deepswarm/SKILL.md`](./skills/deepswarm/SKILL.md) for the full spec
 
 | Goal | Example prompt |
 | :--- | :--- |
-| **Single quiet build** | *"Use DeepSwarm to build the calculator module (`engine.js`, `app.js`, `index.html`, `styles.css`) and keep the main session quiet."* |
+| **Auto-sized quiet build** | *"`/deepswarm` Build the calculator module (`engine.js`, `app.js`, `index.html`, `styles.css`) and keep the main session quiet."* |
+| **Fixed count (prefix)** | *"`/deepswarm 4` Refactor the API routes, validation, store, and tests."* |
+| **Fixed count (inline)** | *"`/deepswarm` Split the settings feature across 3 subagents."* |
 | **Parallel swarms** | *"Spawn two DeepSwarm orchestrators in parallel — one for auth middleware (`auth`), one for the settings UI (`ui`)."* |
 | **Reasoning override** | *"Run DeepSwarm on this database migration with all subagents on `max`."* |
 | **Pull-only inspection** | *"Status of the `auth` orchestrator?"* |
