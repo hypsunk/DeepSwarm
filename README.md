@@ -1,65 +1,136 @@
-# DeepSwarm
+<div align="center">
 
-A 3-layer, low-noise multi-agent orchestrator skill (`Main Session -> Orchestrator -> Workers`) modeled after [Ryan Vogel's workflow](https://x.com/ryanvogel/status/2128847936935313413), pinned to **`deepseek v4.1 flash 1017`** with dynamic task-based reasoning selection (`low | high | max`) for every invoked subagent.
+<a href="https://github.com/hypsunk/DeepSwarm">
+  <img src="./assets/banner.jpg" alt="DeepSwarm — Low-noise 3-layer multi-agent orchestrator" width="100%" />
+</a>
 
-Installable across AI coding agents via [Vercel's `skills` CLI](https://github.com/vercel-labs/skills).
+<br />
+<br />
+
+**A 3-layer, low-noise multi-agent orchestrator skill for AI coding agents.**<br />
+Isolates all swarm chatter inside background orchestrator subagents while dynamically sizing **`deepseek v4.1 flash 1017`** reasoning (`low` · `high` · `max`) per task.
+
+<p>
+  <a href="https://github.com/hypsunk/DeepSwarm/releases/latest">
+    <img src="https://img.shields.io/github/v/release/hypsunk/DeepSwarm?style=flat-square&color=5CE1B8&labelColor=111318" alt="Latest Release" />
+  </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-F5B942?style=flat-square&labelColor=111318" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/model-deepseek%20v4.1%20flash%201017-FF6B4A?style=flat-square&labelColor=111318" alt="Model: deepseek v4.1 flash 1017" />
+  <img src="https://img.shields.io/badge/reasoning-low%20%7C%20high%20%7C%20max-242833?style=flat-square&labelColor=111318" alt="Reasoning: low | high | max" />
+  <a href="https://github.com/vercel-labs/skills">
+    <img src="https://img.shields.io/badge/installer-npx%20skills%20add-5CE1B8?style=flat-square&labelColor=111318" alt="Vercel skills CLI" />
+  </a>
+</p>
+
+<p>
+  <a href="#install">Install</a> ·
+  <a href="#why-deepswarm">Why DeepSwarm</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#needs-you-inbox">Needs-You Inbox</a> ·
+  <a href="#dynamic-reasoning">Dynamic Reasoning</a> ·
+  <a href="#agent-compatibility">Compatibility</a> ·
+  <a href="#usage-examples">Examples</a>
+</p>
+
+</div>
+
+---
 
 ## Install
+
+Install directly into any project via [Vercel's `skills` CLI](https://github.com/vercel-labs/skills):
 
 ```bash
 npx skills add hypsunk/DeepSwarm
 ```
 
-Install globally or target specific agents:
+<details>
+<summary>More install options (global, specific agent, non-interactive)</summary>
 
 ```bash
-# Global install
-npx skills add hypsunk/DeepSwarm -g
-
-# Target specific agent(s)
+# Target a specific agent inside the current project
 npx skills add hypsunk/DeepSwarm -a opencode
 npx skills add hypsunk/DeepSwarm -a antigravity
 npx skills add hypsunk/DeepSwarm -a claude-code
 npx skills add hypsunk/DeepSwarm -a codex
 npx skills add hypsunk/DeepSwarm -a cursor
 
+# Install globally across all projects
+npx skills add hypsunk/DeepSwarm -g
+
 # Non-interactive install for all detected agents
-npx skills add hypsunk/DeepSwarm --skill deepswarm -g -y
+npx skills add hypsunk/DeepSwarm --skill deepswarm -y
 ```
+
+</details>
+
+---
 
 ## Why DeepSwarm?
 
 > *"A lot of people don't understand the difference between the main session and the orchestrator. One simple key difference: **noise**."* — [@ryanvogel](https://x.com/ryanvogel/status/2128847936935313413)
 
-Talking directly to an orchestrator buries questions under hundreds of subagent starts/finishes, progress logs, builds, and tests. When you step away, the orchestrator either spams the same request repeatedly or gives up asking.
+When you talk directly to a swarm orchestrator, questions get buried under hundreds of subagent start/finish notifications, progress logs, builds, and test runs. Step away for five minutes and the orchestrator either spams the same request repeatedly or gives up asking.
 
-DeepSwarm isolates all churn inside background Orchestrator subagent(s) so your Main Session stays quiet, responsive, and free for unrelated questions or additional parallel swarms:
+| | Talking to an Orchestrator | With **DeepSwarm** |
+| :--- | :--- | :--- |
+| **Chat signal** | `200+×` updates, raw worker & test logs | `1×` clean final report (plus true blockers only) |
+| **While a build runs** | Session drowned in swarm churn | Main Session stays quiet & free for other questions |
+| **Human action needed** | Repeated across turns, buried, or dropped | Sent **once**, parked cleanly in `needs you (N)` |
+| **Unblocked work** | Stalls or repeats asks between waves | Continues running in parallel without nagging |
+| **Multiple swarms** | Unmanageable noise explosion | Scale concurrent orchestrators behind one inbox |
+| **Reasoning spend** | One-size-fits-all budget | Dynamic `low` / `high` / `max` per orchestrator & worker |
 
-```text
-User <── clean inbox + final result ──> Main Session
-                                            │  ▲
-   brief (reasoning: low|high|max)          │  │  NEEDS_YOU (once/id)
-   HUMAN_RESOLUTION / STATUS_QUERY          │  │  FINAL_REPORT (once)
-                                            ▼  │
-                 Orchestrator [deepseek v4.1 flash 1017 · low|high|max] (noise sink)
-                                          │ │ │ ▲ ▲ ▲  (results stop here)
-                                          ▼ ▼ ▼ │ │ │
-         Workers: builders / reviewers / fixers [deepseek v4.1 flash 1017 · low|high|max]
+---
+
+## Architecture
+
+DeepSwarm separates conversation from execution across three strict layers. Workers **never** receive `MAIN_SESSION_ID` — all raw worker output stops inside the Orchestrator.
+
+```mermaid
+flowchart TD
+    U(["You"]) <-->|"Clean inbox + final result"| M["Main Session · updated 1x"]
+    M -->|"Brief + ORCH_REASONING (low / high / max)"| O["Orchestrator · 200+x · deepseek v4.1 flash 1017"]
+    O -.->|"NEEDS_YOU (once/id) · FINAL_REPORT (once)"| M
+    M -.->|"HUMAN_RESOLUTION · pull-only STATUS_QUERY"| O
+    O --> B["Parallel Builders (1 file / module each)"]
+    O --> R["Fresh Parallel Reviewers (read-only vs contract)"]
+    O --> F["Targeted Fixers (confirmed defects only)"]
+    B -->|"Results stop here"| O
+    R -->|"Results stop here"| O
+    F -->|"Results stop here"| O
 ```
 
-## Core Architecture
+### Six-Phase Single Run
 
-### 1. Six-Phase Single Run (Orchestrator)
-Based on the companion [workflow breakdown](https://x.com/ryanvogel/status/2128290510133444669):
-1. **Contract & Briefs** — writes one concrete shared contract and strictly non-overlapping per-file `[WORKER_BRIEF]`s with per-worker reasoning tiers.
-2. **Parallel Builders** — spawns `deepswarm-builder` subagents in parallel (shared working copy for disjoint files; workers never receive `MAIN_SESSION_ID`).
-3. **Hold Open & Absorb** — waits reactively; all worker outputs stop at the Orchestrator with zero upward chatter.
-4. **Checks + Parallel Reviewers** — runs deterministic checks (`build`, `typecheck`, `lint`, `test`) **while** spawning fresh, independent read-only `deepswarm-reviewer` subagents (1 per slice).
-5. **Targeted Fix Loop** — dispatches minimal `deepswarm-fixer` subagent(s) only for confirmed defects (max 3 rounds/issue).
-6. **Single Final Report** — sends one `[FINAL_REPORT]` wake-up to the Main Session, which lightly verifies the work before answering you.
+Modeled after the companion [workflow breakdown](https://x.com/ryanvogel/status/2128290510133444669) (*e.g. 20 minutes, 8 workers, 1 wake-up*):
 
-### 2. Send-Once-and-Forget `needs you` Inbox
-When human intervention is genuinely required, the Orchestrator emits `[NEEDS_YOU]` **exactly once** using one of 4 types (`input`, `feedback`, `review`, `action`), parks **only** dependent tasks, keeps running everything unblocked, and never nags again:
+| Phase | Owner | What happens |
+| :---: | :--- | :--- |
+| **1** | Orchestrator | Inspects minimally; writes one concrete shared **contract** and disjoint per-file `[WORKER_BRIEF]`s with individual `low \| high \| max` reasoning tiers. |
+| **2** | Builders | Launches parallel `deepswarm-builder` workers in a single turn (disjoint file ownership, shared working copy). |
+| **3** | Orchestrator | Holds its session open and waits reactively. Absorbs all worker results silently; retries or re-scopes internally. |
+| **4** | Orchestrator + Reviewers | Runs deterministic checks (`build`, `typecheck`, `lint`, `test`) **while** spawning fresh, independent read-only `deepswarm-reviewer` workers (1 per slice — never the builder that wrote it). |
+| **5** | Fixers | Dispatches minimal `deepswarm-fixer` workers only for confirmed defects, re-verifying affected checks then the relevant suite once (capped at **3 rounds** per issue). |
+| **6** | Main Session | Receives **one** `[FINAL_REPORT]`, lightly sanity-checks the delivered files/diff against the contract, and answers you. |
+
+> [!NOTE]
+> The Main Session keeps **full pull-only access** to all sub-sessions (list, status query, steering, or transcript inspection) — used only when you explicitly ask or during final verification.
+
+---
+
+## `needs you` Inbox
+
+When an Orchestrator genuinely requires human intervention, it emits `[NEEDS_YOU]` **exactly once** with a deterministic ID and deduplication key, **forgets about reminding you**, parks *only* dependent tasks, and keeps executing everything unblocked.
+
+| Type | Trigger | Example |
+| :--- | :--- | :--- |
+| `input` | Missing requirement, ambiguity, or config value | Choose light-only vs. system theme toggle |
+| `feedback` | Subjective design, UX, or architecture call | Confirm API response pagination style |
+| `review` | Explicit sign-off on risky or destructive change | Approve production schema migration |
+| `action` | External step an agent cannot/must not perform | Add deploy key in GitHub repository settings |
 
 ```text
 needs you (2)
@@ -67,54 +138,100 @@ needs you (2)
 - [ ] `NY-ui-01` [ui] Confirm light-only or system theme toggle — input (blocks ThemeSwitch)
 ```
 
-When you reply, the Main Session relays `[HUMAN_RESOLUTION]` to the owning Orchestrator, checks items off, and returns to `all clear — nothing needs you`.
+Reply in plain language — even hours later or for multiple orchestrators at once. The Main Session relays `[HUMAN_RESOLUTION]` to each owning Orchestrator, checks items off, and returns to `all clear — nothing needs you`.
 
-### 3. Single-Model Dynamic Reasoning (`deepseek v4.1 flash 1017`)
-Every subagent runs exclusively on **`deepseek v4.1 flash 1017`** using only its three reasoning levels (`low | high | max`). Both layers pick the lowest sufficient level per task:
+---
 
-- **Main Session → `deepswarm-orchestrator`**
-  - `low`: mechanical 2–4 file changes, obvious interfaces, boilerplate/copy/style updates.
-  - `high`: standard feature builds, refactors, API + UI wiring, test suites (default).
-  - `max`: complex architecture, concurrency/races, auth/security/crypto/payments, migrations, 8+ coupled slices.
-- **Orchestrator → Workers** (set **individually per worker**)
-  - `low`: boilerplate, static HTML/CSS, trivial glue/docs, export checklists, single-line typo/lint fixes.
-  - `high`: core logic, stateful UI/hooks, API handlers, non-trivial tests, logic/edge-case reviews, behavioral bug fixes.
-  - `max`: security boundaries, locking/concurrency, algorithms, critical invariant audits, stubborn root-cause fixes.
-- **Guardrails**: automatic retry escalation (`low -> high -> max` on failure) and a security review floor (`high` min; prefer `max`). Explicit user overrides (e.g. `all max` or `workers low`) take precedence.
+## Dynamic Reasoning
+
+All invoked subagents (`deepswarm-orchestrator`, `deepswarm-builder`, `deepswarm-reviewer`, `deepswarm-fixer`) are pinned exclusively to **`deepseek v4.1 flash 1017`** using only its three valid reasoning levels: **`low`**, **`high`**, and **`max`**.
+
+Both the **Main Session** and the **Orchestrator** pick the **lowest** reasoning level sufficient for correctness on each individual task (with a 3–6 word justification).
+
+### Main Session → `deepswarm-orchestrator`
+
+| Level | When to choose |
+| :--- | :--- |
+| 🟢 **`low`** | Mechanical 2–4 file tasks, obvious interfaces, boilerplate, copy or style updates, no tricky invariants. |
+| 🟡 **`high`** | **Default.** Standard feature builds, refactors, API + UI wiring, test suites, multi-file contracts with moderate state. |
+| 🔴 **`max`** | Complex architecture, concurrency/races, auth/security/crypto/payments, migrations, ambiguous multi-system bugs, or 8+ coupled slices. |
+
+### Orchestrator → Workers *(set individually per worker)*
+
+| Level | `deepswarm-builder` | `deepswarm-reviewer` | `deepswarm-fixer` |
+| :--- | :--- | :--- | :--- |
+| 🟢 **`low`** | Boilerplate, static HTML/CSS, config/types mirror, simple CRUD/glue, docs. | Export & signature checklist, static markup/CSS, trivial glue files. | Obvious typo, import/export mismatch, single-line lint/type error. |
+| 🟡 **`high`** | Core business logic, stateful UI/hooks, parsers, API handlers, real tests. | Logic correctness, edge cases, contract compliance, error handling. | Multi-line behavioral bug, failing test, contract drift across checks. |
+| 🔴 **`max`** | Auth/security boundaries, locking/concurrency, algorithms, tricky migrations. | Security & trust boundaries, race conditions, data-loss risks, invariants. | Stubborn defect surviving a `high` fix, Heisenbug, root-cause invariant fix. |
+
+> [!TIP]
+> **Built-in Guardrails:**
+> - **Automatic retry escalation:** failed `low` worker → retries at `high`; failed `high` → retries at `max` (staying on `deepseek v4.1 flash 1017`, max 3 rounds/issue).
+> - **Security review floor:** security, auth, crypto, permission, and data-integrity reviews never drop below **`high`** (prefer **`max`**).
+> - **User overrides:** explicit instructions like *"run everything on `max`"* or *"keep workers on `low`"* always take precedence.
+
+<details>
+<summary>Message protocol envelopes</summary>
+
+- **`[ORCH_BRIEF]`** (`Main → Orchestrator`): `MAIN_SESSION_ID`, `ORCH_LABEL`, `SUBAGENT_MODEL`, `ORCH_REASONING`, `WORKER_REASONING_POLICY`, `GOAL`, `SCOPE`, `CONSTRAINTS`
+- **`[WORKER_BRIEF]`** (`Orchestrator → Worker`, never includes `MAIN_SESSION_ID`): `ROLE`, `MODEL`, `REASONING`, `OWNED_FILES`, `CONTRACT`, `TASK`
+- **`[NEEDS_YOU]`** (`Orchestrator → Main`, once per unique `id`/`key`): `id`, `key`, `orch`, `type`, `ask`, `blocks`, `options`
+- **`[HUMAN_RESOLUTION]`** (`Main → Orchestrator`): `id`, `status` (`resolved | skipped | cancelled`), `response`
+- **`[FINAL_REPORT]`** (`Orchestrator → Main`, once at completion): `orch`, `model`, `orch_reasoning`, `status`, `summary`, `files`, `workers` *(with L/H/M tier counts)*, `checks`, `escalations_resolved`, `skipped`, `risks`
+- **Pull-only / Failure**: `[STATUS_QUERY]` → `[STATUS_REPLY]` and `[ORCH_FAILED]`
+
+See [`skills/deepswarm/SKILL.md`](./skills/deepswarm/SKILL.md) for the full specification and ready-to-use subagent system prompts.
+
+</details>
+
+---
 
 ## Agent Compatibility
 
-| Agent / Runtime | Notes |
-|---|---|
-| **OpenCode / API harnesses** | Native support for passing the configured `deepseek v4.1 flash 1017` ID + per-call `variant` / `reasoning` / `reasoning_effort` (`low \| high \| max`) and mid-run parent messaging. |
-| **Antigravity** | Uses `define_subagent`, `invoke_subagent`, `send_message`, and `manage_subagents`. Native `invoke_subagent` exposes `Model: inherit \| flash_lite \| flash \| pro` without a per-call reasoning field, so DeepSwarm uses `inherit` (when running `deepseek v4.1 flash 1017`) or host-mapped slots plus explicit `MODEL` / `REASONING` brief headers. |
-| **Claude Code / Codex / Cursor / Generic** | Maps directly to background subagent spawn, worktree isolation (for overlapping orchestrators), and brief-level reasoning metadata. |
+| Agent / Runtime | Role & Background Spawn | Model & Reasoning (`low \| high \| max`) | Mid-Run Messaging |
+| :--- | :--- | :--- | :--- |
+| **OpenCode / API harnesses** | Agent config + background subagent spawn | Passes exact `deepseek v4.1 flash 1017` model ID + `variant` / `reasoning` / `reasoning_effort` | Native parent/session messaging API |
+| **Antigravity** | `define_subagent` + async `invoke_subagent` | `inherit` (or host-mapped slot) + explicit brief headers *(see note below)* | `send_message(Recipient, Message)` |
+| **Claude Code / Codex / Cursor / Generic** | Subagent definition + background task / worktree | Passes model + reasoning/effort arg when supported; brief headers always included | Mailbox / session message / async callback |
+
+> [!NOTE]
+> **Antigravity native `invoke_subagent`:** Antigravity's built-in `invoke_subagent` tool currently accepts `Model: inherit | flash_lite | flash | pro` without a dedicated per-call reasoning parameter. DeepSwarm never silently switches model families — run your session on `deepseek v4.1 flash 1017` with `inherit` (or configure host-mapped slots for `low`/`high`/`max`), while every envelope carries explicit `MODEL` and `REASONING` headers.
+
+---
 
 ## Usage Examples
 
-- **Start a build**: *"Use DeepSwarm to build the calculator module (`engine.js`, `app.js`, `index.html`, `styles.css`) and keep the main session quiet."*
-- **Run parallel swarms**: *"Spawn two DeepSwarm orchestrators in parallel — one for auth middleware, one for the settings UI."*
-- **Override reasoning**: *"Run DeepSwarm on this migration with all subagents on `max`."*
-- **Inspect on demand**: *"Status of `api` orchestrator?"*
-- **Resolve inbox items**: *"Done with `NY-api-01`, deploy key is set. For `NY-ui-01`, use system theme toggle."*
+| Goal | Example prompt |
+| :--- | :--- |
+| **Single quiet build** | *"Use DeepSwarm to build the calculator module (`engine.js`, `app.js`, `index.html`, `styles.css`) and keep the main session quiet."* |
+| **Parallel swarms** | *"Spawn two DeepSwarm orchestrators in parallel — one for auth middleware (`auth`), one for the settings UI (`ui`)."* |
+| **Reasoning override** | *"Run DeepSwarm on this database migration with all subagents on `max`."* |
+| **Pull-only inspection** | *"Status of the `auth` orchestrator?"* |
+| **Resolve inbox items** | *"Done with `NY-api-01`, deploy key is added. For `NY-ui-01`, go with system theme toggle."* |
+
+---
 
 ## Repository Structure
 
 ```text
 DeepSwarm/
-├── README.md
-├── LICENSE
-└── skills/
-    └── deepswarm/
-        └── SKILL.md
+├── assets/
+│   └── banner.jpg              # README hero banner
+├── skills/
+│   └── deepswarm/
+│       └── SKILL.md            # Complete DeepSwarm skill spec & prompts
+├── LICENSE                     # MIT
+└── README.md
 ```
+
+---
 
 ## Credits
 
 Workflow architecture inspired by Ryan Vogel ([@ryanvogel](https://x.com/ryanvogel)):
-- [Main session vs. orchestrator (noise isolation)](https://x.com/ryanvogel/status/2128847936935313413)
+- [Main session vs. orchestrator — noise isolation](https://x.com/ryanvogel/status/2128847936935313413)
 - [3-layer parallel build & single wake-up workflow](https://x.com/ryanvogel/status/2128290510133444669)
 
 ## License
 
-[MIT](./LICENSE)
+Released under the [MIT License](./LICENSE).
