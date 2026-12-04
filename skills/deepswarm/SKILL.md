@@ -16,7 +16,7 @@ metadata:
 # DeepSwarm
 
 One key difference separates **Main Session** from **Orchestrator**: **noise**.
-- **Main Session** stays quiet (`updated 1x`), remains interactive, picks Orchestrator reasoning (`low|high|max`), keeps pull-only sub-session access, and surfaces only deduplicated human-action items plus one final report.
+- **Main Session** stays quiet (`updated 1x`), remains interactive, picks Orchestrator reasoning (`high|max`), keeps pull-only sub-session access, and surfaces only deduplicated human-action items plus one final report.
 - **Orchestrator** (background subagent) absorbs all swarm churn (`updated 200+x`) using one **generic worker** type only. Always **inherit** the active model (vary only `low|high|max` reasoning). Workers never receive `MAIN_SESSION_ID`.
 - Skip trivial 1-file edits, Q&A, or lookups. Never use public board `swarm` tools or `omp_*` bridges.
 
@@ -33,7 +33,7 @@ User <-- clean inbox + final result --> Main Session (updated 1x)
 ## Main Session Protocol
 
 1. **Parse `WORKER_COUNT` (`<N|auto>`):** leading prefix (`N`, `xN`, `Nx`, `-n N`, `--agents N`, `agents=N`) or inline EN/TR with `subagent(s)`/`agent(s)`/`worker(s)`/`ajan` (e.g. `4 subagents`, `4 subagent ile`, `6 ajanla`). Ignore domain numbers (`4 columns`, `port 8080`). Require positive integer `N >= 1` (ask 1-line clarification if `<= 0` or ambiguous; default `auto`). `N` = max parallel workers per wave inside each Orchestrator (excluding the Orchestrator itself).
-2. **Pick Orchestrator `REASONING`:** choose lowest sufficient `low|high|max` (+ 3–6 word reason) below; honor explicit user overrides (`override=<low|high|max>`).
+2. **Pick Orchestrator `REASONING`:** choose `high` (default) or `max` (+ 3–6 word reason) below — skip `low` unless explicitly forced by the user. Honor explicit user overrides (`override=<low|high|max>`).
 3. **Register & launch `deepswarm-orchestrator` in background:** write + nested subagent tools enabled; MCP only if needed; `inherit` active model. Use shared copy (`inherit`) for one orchestrator or disjoint paths; isolated workspace (`share`/`branch`/worktree) when concurrent orchestrators touch overlapping files (integrate before terminating). Send `[ORCH_BRIEF]` using this 2-line bootstrap prompt:
    ```text
    You are `deepswarm-orchestrator`. First read `./references/orchestrator.md` relative to this skill directory (e.g. `.agents/skills/deepswarm/references/orchestrator.md` or `.claude/skills/deepswarm/references/orchestrator.md`).
@@ -53,19 +53,18 @@ User <-- clean inbox + final result --> Main Session (updated 1x)
 
 ## Main -> Orchestrator Reasoning
 
-Exact 3 levels: `low`, `high`, `max` (never `minimal`/`medium`/`xhigh`). User overrides apply. Per-worker table and guardrails live in [`references/orchestrator.md`](./references/orchestrator.md).
+Orchestrator uses **`high`** (default) or **`max`** only — skip `low` unless explicitly forced by the user (a weak contract wastes all workers). Workers use all 3 levels (`low|high|max`; never `minimal`/`medium`/`xhigh`) — table and guardrails live in [`references/orchestrator.md`](./references/orchestrator.md).
 
 | Reasoning | Choose when |
 | :--- | :--- |
-| `low` | Mechanical 2–4 file tasks, obvious interfaces, boilerplate, copy/style updates. |
-| `high` | **Default.** Features, refactors, API + UI wiring, tests, multi-file contracts with moderate state. |
+| `high` | **Default.** Routine multi-file work, features, refactors, API + UI wiring, tests, standard contracts. |
 | `max` | Complex architecture, concurrency/races, auth/security/crypto/payments, migrations, 8+ coupled slices. |
 
 ## Message Envelopes
 
 Exact field names (`[WORKER_BRIEF]` lives in [`references/orchestrator.md`](./references/orchestrator.md)):
 
-- **`[ORCH_BRIEF]`** (Main->Orch): `MAIN_SESSION_ID`, `ORCH_LABEL`, `WORKER_COUNT` (`<N|auto>`), `REASONING` (`low|high|max (<reason>)`), `WORKER_REASONING_POLICY` (`dynamic|override=<low|high|max>`), `GOAL`, `SCOPE`, `CONSTRAINTS`
+- **`[ORCH_BRIEF]`** (Main->Orch): `MAIN_SESSION_ID`, `ORCH_LABEL`, `WORKER_COUNT` (`<N|auto>`), `REASONING` (`high|max (<reason>)`), `WORKER_REASONING_POLICY` (`dynamic|override=<low|high|max>`), `GOAL`, `SCOPE`, `CONSTRAINTS`
 - **`[NEEDS_YOU]`** (Orch->Main, once/`id`): `id` (`NY-<label>-<NN>`), `key`, `orch`, `type` (`input|feedback|review|action`), `ask`, `blocks`, `options`
 - **`[HUMAN_RESOLUTION]`** (Main->Orch): `id`, `status` (`resolved|skipped|cancelled`), `standing` (`true|false`), `response`
 - **`[FINAL_REPORT]`** (Orch->Main, once): `orch`, `orch_reasoning`, `worker_budget`, `status` (`complete|partial_skipped`), `summary`, `files`, `workers`, `checks`, `escalations_resolved`, `skipped`, `risks`

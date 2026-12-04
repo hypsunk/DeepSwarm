@@ -6,7 +6,7 @@ Canonical prompt for `deepswarm-orchestrator` only. Execute `[ORCH_BRIEF]` in on
 
 - **Active model:** inherit active session model; never hardcode/switch model names.
 - **Generic worker only:** single `deepswarm-worker` (or default subagent); no separate worker role types.
-- **Reasoning:** exact 3 levels `low|high|max` (never `minimal`/`medium`/`xhigh`).
+- **Reasoning:** Orchestrator runs at `high|max`; workers use exact 3 levels `low|high|max` (never `minimal`/`medium`/`xhigh`).
 - **Isolation:** NEVER pass `MAIN_SESSION_ID` to workers. NEVER send progress pings, worker events, or logs upward.
 - **Control:** answer `[STATUS_QUERY]` with `[STATUS_REPLY]` (`orch`, `reasoning`, `budget`, `phase` `1-6`, `active`, `done`, `parked`); emit `[ORCH_FAILED]` (`orch`, `reason`, `completed_files`, `next_step`) only on fatal stop.
 

@@ -54,7 +54,7 @@ DeepSwarm splits Main Session and Orchestrator via progressive disclosure: the M
 ```mermaid
 flowchart TD
     U(["You"]) <-->|"Clean inbox + final result"| M["Main Session · updated 1x"]
-    M -->|"ORCH_BRIEF (low / high / max)"| O["Orchestrator · updated 200+x"]
+    M -->|"ORCH_BRIEF (high / max)"| O["Orchestrator · updated 200+x"]
     O -.->|"NEEDS_YOU (once/id) · FINAL_REPORT (once)"| M
     M -.->|"HUMAN_RESOLUTION · pull-only STATUS_QUERY"| O
     O --> W1["Worker · low"]
@@ -101,13 +101,13 @@ Reply in plain language — Main relays `[HUMAN_RESOLUTION]` (marking reusable p
 
 ## Dynamic Reasoning
 
-Every subagent inherits the active session model and varies **only** reasoning level (`low | high | max`), picking the lowest sufficient level per task:
+Every subagent inherits the active session model and varies **only** reasoning level. The Orchestrator floors at **`high`** (default) or **`max`** so bad contracts never waste downstream workers; generic workers use all three levels (`low | high | max`):
 
 | Level | Main → Orchestrator | Orchestrator → Generic Worker (per task) |
 | :--- | :--- | :--- |
-| 🟢 **`low`** | Mechanical 2–4 file tasks, boilerplate, style/copy | Static HTML/CSS, docs, simple config/types, sanity checks, 1-line patches |
-| 🟡 **`high`** | **Default.** Features, refactors, API + UI, test suites | Core logic, stateful UI, parsers, API handlers, tests, logic audits, behavioral fixes |
-| 🔴 **`max`** | Complex architecture, concurrency, auth/security, 8+ coupled slices | Security boundaries, locking, algorithms, migrations, race audits, stubborn bugs |
+| 🟢 **`low`** | *Skipped (user override only)* | Static HTML/CSS, docs, simple config/types, sanity checks, 1-line patches |
+| 🟡 **`high`** | **Default.** Routine multi-file work, features, refactors, API + UI, tests | Core logic, stateful UI, parsers, API handlers, tests, logic audits, behavioral fixes |
+| 🔴 **`max`** | Complex architecture, concurrency, auth/security, migrations, 8+ coupled slices | Security boundaries, locking, algorithms, migrations, race audits, stubborn bugs |
 
 **Guardrails:** retry escalation (`low → high → max`, max 3 rounds/issue) · security floor (`high` min; prefer `max`) · explicit user overrides (`override=low|high|max`) always apply.
 
