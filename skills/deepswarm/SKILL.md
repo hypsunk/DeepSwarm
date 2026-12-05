@@ -8,7 +8,7 @@ description: >-
 license: MIT
 metadata:
   author: hypsunk
-  version: "1.4.0"
+  version: "1.5.0"
   argument-hint: "[count] <task>"
   repository: https://github.com/hypsunk/DeepSwarm
 ---
@@ -35,7 +35,7 @@ User <-- clean inbox + final result --> Main Session (updated 1x)
 0. **Never do the work in Main Session:** do **NOT** read `references/orchestrator.md`, scan the repo, fetch web docs, run `bash`/`git clone`, or edit code here. Your **first tool call** must launch the Orchestrator subagent (all discovery and research happen in Phase 1 inside the Orchestrator). Only pause to ask the user first if `WORKER_COUNT` is invalid/ambiguous (`<= 0`).
 1. **Parse `WORKER_COUNT` (`<N|auto>`):** leading prefix (`N`, `xN`, `Nx`, `-n N`, `--agents N`, `agents=N`) or inline EN/TR with `subagent(s)`/`agent(s)`/`worker(s)`/`ajan` (e.g. `4 subagents`, `4 subagent ile`, `6 ajanla`). Ignore domain numbers (`4 columns`, `port 8080`). Require positive integer `N >= 1` (ask 1-line clarification if `<= 0` or ambiguous; default `auto`). `N` = max parallel workers per wave inside each Orchestrator (excluding the Orchestrator itself).
 2. **Pick Orchestrator `REASONING`:** choose `high` (default) or `max` (+ 3–6 word reason) below — skip `low` unless explicitly forced by the user. Honor explicit user overrides (`override=<low|high|max>`).
-3. **Launch `deepswarm-orchestrator` in background:** register it if your runtime supports dynamic agent definition, otherwise launch the runtime's **default generic subagent** directly (never stall or fall back to doing work inline if `deepswarm-orchestrator` is not pre-registered). Enable write + nested subagent tools (MCP only if needed), `inherit` active model, use shared copy (`inherit`) for one orchestrator or disjoint paths, or isolated workspace (`share`/`branch`/worktree) when concurrent orchestrators touch overlapping files (integrate before terminating). Send `[ORCH_BRIEF]` with this 2-line bootstrap prompt:
+3. **Launch `deepswarm-orchestrator` in background:** use a dedicated `deepswarm-orchestrator` agent if configured (recommended on OMP / Pi `pi-subagents` so it has no `edit` tool and no leaf-worker prompt); otherwise register it dynamically or launch the runtime's default generic subagent (on Pi `pi-subagents`, call `subagents_enable` first if `subagent` is not yet visible, and ensure nested fanout is enabled via `subagent` in `tools` or `allowNestedSubagents: true`). Never stall or fall back to doing work inline. Use `inherit` active model, shared copy (`inherit`) for one orchestrator or disjoint paths, or isolated workspace (`share`/`branch`/worktree) when concurrent orchestrators overlap (integrate before terminating). **Never** write *"yourself/through workers"* in `[ORCH_BRIEF]` — explicitly state that all edits, deep discovery, and independent audits go to child workers and `workers: 0` is invalid. Send `[ORCH_BRIEF]` with this 2-line bootstrap prompt:
    ```text
    You are `deepswarm-orchestrator`. First read `./references/orchestrator.md` relative to this skill directory (e.g. `.agents/skills/deepswarm/references/orchestrator.md` or `.claude/skills/deepswarm/references/orchestrator.md`).
    Follow it strictly to execute the `[ORCH_BRIEF]` below and isolate all swarm noise inside your session.
@@ -50,7 +50,7 @@ User <-- clean inbox + final result --> Main Session (updated 1x)
    ```
    On user reply, check off `[x]`, send `[HUMAN_RESOLUTION]` (set `standing: true` for reusable project rulings), and show remaining open items or `all clear — nothing needs you`.
 7. **Pull-only sub-session access:** list, `[STATUS_QUERY]`/steer, or read transcripts ONLY when asked or during final verification.
-8. **Final check:** on `[FINAL_REPORT]`, lightly verify key changed files/diff/contract adherence, mark `done`, and reply concisely.
+8. **Final check:** on `[FINAL_REPORT]`, reject `workers: 0` with `status: complete` as a protocol violation (unless `status: failed`); otherwise lightly verify key changed files/diff/contract adherence, mark `done`, and reply concisely.
 
 ## Main -> Orchestrator Reasoning
 
@@ -74,12 +74,12 @@ Exact field names (`[WORKER_BRIEF]` lives in [`references/orchestrator.md`](./re
 
 ## Runtime Tool Mapping
 
-| Capability | OMP (`oh-my-pi`) | OpenCode / API | Antigravity | Claude Code / Codex / Cursor |
-| :--- | :--- | :--- | :--- | :--- |
-| Agent type | Default generic agent (no pre-reg needed) | Agent config / default | `define_subagent` (`deepswarm-orchestrator`, `deepswarm-worker`) | Subagent config / default |
-| Background spawn | `task` (`{ context, tasks }` or flat; needs `async.enabled: true`) | Background subagent / session | `invoke_subagent` (async, `Model="inherit"`) | Background task (worktree if overlapping) |
-| Reasoning (`low\|high\|max`) | `effort`: `low`->`lo`, `high`->`med`, `max`->`hi` (`task.enableEffort: true`, `task.maxEffort: max`) | `variant` / `reasoning` / `reasoning_effort` | No per-call param: `Model="inherit"` + `REASONING:` brief | Reasoning/effort arg + `REASONING:` brief |
-| Mid-run messaging | Async completions / parent wakeups (needs `task.maxRecursionDepth >= 2`) | Parent/session messaging API | `send_message(Recipient, Message)` | Mailbox / session message / callback |
-| Pull-only status | Async job / session status | Session list / inspect / abort | `manage_subagents` + `transcript.jsonl` | Task list / log inspect / cancel |
+| Capability | Pi (`pi-subagents`) | OMP (`oh-my-pi`) | OpenCode / API | Antigravity | Claude Code / Codex / Cursor |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Agent type | `deepswarm-orchestrator` (`tools: read, bash, grep, find, subagent, contact_supervisor, subagent_supervisor` or `allowNestedSubagents: true`) | `deepswarm-orchestrator` (`spawns: "*"`, no `edit`) or default `task` | Agent config / default | `define_subagent` (`deepswarm-orchestrator`, `deepswarm-worker`) | Subagent config / default |
+| Background spawn | `subagents_enable` (if lazy) -> `subagent` (`asyncByDefault: true`, `runs.all`/`runs.lanes`, `worktree: true`) | `task` (`{ context, tasks }` or flat; `async.enabled: true`) | Background subagent / session | `invoke_subagent` (async, `Model="inherit"`) | Background task (worktree if overlapping) |
+| Reasoning (`low\|high\|max`) | Active model `:low\|:high\|:max` suffix + `REASONING:` brief (top-level `thinking` ignored) | `effort`: `low`->`lo`, `high`->`med`, `max`->`hi` (`task.enableEffort: true`, `task.maxEffort: max`) | `variant` / `reasoning` / `reasoning_effort` | No per-call param: `Model="inherit"` + `REASONING:` brief | Reasoning/effort arg + `REASONING:` brief |
+| Mid-run messaging | `contact_supervisor` (`need_decision`/`interview_request`) <-> `subagent_supervisor({ action: "reply" })` (`maxSubagentDepth >= 2`) | Async completions / parent wakeups (`task.maxRecursionDepth >= 2`) | Parent/session messaging API | `send_message(Recipient, Message)` | Mailbox / session message / callback |
+| Pull-only status | `subagent({ action: "status", id })` / `steer` / `resume` / `stop` | Async job / session status | Session list / inspect / abort | `manage_subagents` + `transcript.jsonl` | Task list / log inspect / cancel |
 
-**Nested-subagent fallback:** if a runtime blocks depth-2 subagents (e.g. OMP `task.maxRecursionDepth < 2`) or leaks child completions to main, run `deepswarm-orchestrator` as a detached sibling session or report the missing depth setting in 1 line — never fall back to doing swarm work inside the Main Session.
+**No silent fallback:** if a runtime blocks depth-2 spawning (e.g. Pi `pi-subagents` missing `subagent`/`allowNestedSubagents` or `maxSubagentDepth < 2`, OMP `task.maxRecursionDepth < 2`) or fails subagent launch, stop and report the exact failure/setting (or run `deepswarm-orchestrator` as a detached sibling session) — never silently do swarm work inside the Main Session.

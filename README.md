@@ -66,12 +66,12 @@ flowchart TD
 ```
 
 **Six-phase single run** ([workflow inspiration](https://x.com/ryanvogel/status/2128290510133444669)):
-1. **Contract & partition** — Orchestrator writes one shared contract, partitions disjoint files by `WORKER_COUNT`, and sizes reasoning per slice.
-2. **Parallel implementation** — Launches generic `read-write` workers in one turn (shared copy for disjoint scopes).
+1. **Pre-flight, contract & seam partition** — Orchestrator verifies subagent-spawn capability before starting (no silent inline fallback), caps solo discovery at `<= 5` reads (fanning heavy discovery to `read-only` workers), classifies **single-seam** vs **multi-seam**, writes one shared contract, and partitions disjoint files by `WORKER_COUNT`.
+2. **Parallel implementation** — Launches generic `read-write` workers in one turn (`workers >= 1` always; Orchestrator **never** edits repo files directly).
 3. **Hold & absorb** — Waits reactively without pinging Main; absorbs outputs and retries internally (`low → high → max`).
-4. **Checks + independent audit** — Runs build/typecheck/lint/tests **while** spawning fresh `read-only` workers to audit changed files (never reusing the worker that edited it).
-5. **Targeted patch** — Minimal `read-write` workers for confirmed defects only (zero idle workers, max 3 rounds/issue).
-6. **Single final report** — Main Session receives one `[FINAL_REPORT]`, lightly sanity-checks files/diff against the contract, and answers concisely. *(Full pull-only access to sub-sessions stays available on request.)*
+4. **Checks + independent audit & triage** — Runs build/typecheck/lint/tests **while** spawning fresh `read-only` workers to audit changed files (never reusing the worker that edited it), then classifies findings as **Blocker**, **Non-blocker**, **Stale/Speculative**, or **Policy** (`NEEDS_YOU`).
+5. **Targeted patch** — Minimal `read-write` workers for confirmed **Blockers** only (zero idle workers, max 3 rounds/issue).
+6. **Single final report** — Main Session receives one `[FINAL_REPORT]` (rejecting `workers: 0`), lightly sanity-checks files/diff against the contract, and answers concisely. *(Full pull-only access to sub-sessions stays available on request.)*
 
 ## Subagent Count
 
@@ -127,29 +127,34 @@ Every subagent inherits the active session model and varies **only** reasoning l
 
 | Agent / Runtime | Subagent Spawn | Reasoning (`low \| high \| max`) | Mid-Run Messaging |
 | :--- | :--- | :--- | :--- |
-| **OMP (`oh-my-pi`)** | `task` tool with default generic agent (`async.enabled: true`) | `effort`: `lo` / `med` / `hi` (`task.enableEffort: true`, `task.maxEffort: max`) | Async completions (needs `task.maxRecursionDepth: 2`) |
+| **Pi ([`pi-subagents`](https://pi.dev/packages/pi-subagents))** | `subagents_enable` (if lazy) → `subagent` (`asyncByDefault: true`, `runs.all`/`runs.lanes`, `worktree: true`) | Active model `:low \| :high \| :max` suffix + `REASONING:` brief | Native `contact_supervisor` ↔ `subagent_supervisor` (`maxSubagentDepth >= 2`) |
+| **OMP (`oh-my-pi`)** | `task` tool with `deepswarm-orchestrator` or default agent (`async.enabled: true`) | `effort`: `lo` / `med` / `hi` (`task.enableEffort: true`, `task.maxEffort: max`) | Async completions (`task.maxRecursionDepth: 2`) |
 | **OpenCode / API harnesses** | Agent config / default subagent | `variant` / `reasoning` / `reasoning_effort` | Parent/session messaging API |
 | **Antigravity** | `define_subagent` + async `invoke_subagent` (`Model="inherit"`) | `REASONING:` brief header *(no per-call param)* | `send_message(Recipient, Message)` |
 | **Claude Code / Codex / Cursor** | Background task / default subagent (worktree if overlapping) | Reasoning/effort arg + `REASONING:` brief header | Mailbox / session message / callback |
 
 > [!NOTE]
-> **OMP prerequisite:** enable 3-layer fan-out and non-blocking dispatch once via `omp config set task.maxRecursionDepth 2`, `omp config set task.enableEffort true`, `omp config set task.maxEffort max`, and `omp config set async.enabled true`. If another runtime blocks depth-2 subagents or leaks child completions to main, run `deepswarm-orchestrator` as a detached sibling session and rely on the Main Session noise gate.
+> - **Pi (`pi-subagents`):** install via `pi install npm:pi-subagents`; give your orchestrator `subagent`, `contact_supervisor`, and `subagent_supervisor` in `tools` (or `allowNestedSubagents: true`) without `edit`/`write` so it physically delegates writes (`maxSubagentDepth` defaults to `2`).
+> - **OMP (`oh-my-pi`):** enable 3-layer fan-out and non-blocking dispatch once via `omp config set task.maxRecursionDepth 2`, `omp config set task.enableEffort true`, `omp config set task.maxEffort max`, and `omp config set async.enabled true`.
+> - **Depth-limited runtimes:** never silently fall back to doing swarm work in the Main Session — run `deepswarm-orchestrator` as a detached sibling session or report the missing depth setting.
 
 <details>
 <summary>Optional: dedicated custom agent wrappers (and why we don't ship <code>.agents/agents/</code>)</summary>
 
 We intentionally distribute everything under `skills/deepswarm/` rather than shipping root `.agents/agents/*.md`:
 - `npx skills add` (`skills@1.10.1`) installs **only** `skills/<name>/` directories — root `.agents/agents/` is silently ignored ([`vercel-labs/skills#1929`](https://github.com/vercel-labs/skills/issues/1929)).
-- Only **Antigravity** reads `.agents/agents/*.md`; other harnesses use separate paths (**OpenCode**: `.opencode/agents/*.md`, **Claude Code**: `.claude/agents/*.md`, **Codex CLI**: `.codex/agents/*.toml`, **Cursor**: `.cursor/agents/*.md`).
+- Only **Antigravity** reads `.agents/agents/*.md`; other harnesses use separate paths (**Pi**: `.pi/agents/*.md` or `~/.pi/agent/agents/*.md`, **OMP**: `.omp/agents/*.md` or `~/.omp/agent/agents/*.md`, **OpenCode**: `.opencode/agents/*.md`, **Claude Code**: `.claude/agents/*.md`, **Codex CLI**: `.codex/agents/*.toml`, **Cursor**: `.cursor/agents/*.md`).
 
-If you want a thin project-local wrapper, point it to the installed skill instead of duplicating doctrine:
+A thin **no-`edit`** orchestrator wrapper eliminates leaf-worker prompt collisions without duplicating doctrine:
 
 ```markdown
 ---
 name: deepswarm-orchestrator
-description: Background DeepSwarm orchestrator that isolates swarm churn.
+description: Background DeepSwarm orchestrator — coordinates workers, never edits repo files directly.
+# Pi (pi-subagents): tools: read, bash, grep, find, subagent, contact_supervisor, subagent_supervisor
+# OMP (oh-my-pi):    tools: read, find, grep, glob, bash, web_search, ast_grep, lsp, task, write  |  spawns: "*"
 ---
-Load the `deepswarm` skill and read its `references/orchestrator.md` before executing `[ORCH_BRIEF]`.
+Load the `deepswarm` skill and read its `references/orchestrator.md` before executing `[ORCH_BRIEF]`. Never edit repository files directly.
 ```
 
 - **Antigravity caveat:** an unmapped or misspelled tool name in `tools:` can hang the subagent process, while omitting `tools:` defaults to a small read-only tool set — pass exact Antigravity tool names or rely on runtime `define_subagent`.
