@@ -49,7 +49,7 @@ npx skills add hypsunk/DeepSwarm --skill deepswarm -y
 
 ## Architecture
 
-DeepSwarm splits Main Session and Orchestrator via progressive disclosure: the Main Session loads only [`SKILL.md`](./skills/deepswarm/SKILL.md), while `deepswarm-orchestrator` reads [`references/orchestrator.md`](./skills/deepswarm/references/orchestrator.md) on spawn. Workers inherit the active model, share one generic type, and never receive `MAIN_SESSION_ID`.
+DeepSwarm splits Main Session and Orchestrator via progressive disclosure: the Main Session loads only [`SKILL.md`](./skills/deepswarm/SKILL.md) and **never does discovery, `bash`, or coding inline** — its first tool call launches `deepswarm-orchestrator`, which reads [`references/orchestrator.md`](./skills/deepswarm/references/orchestrator.md) on spawn. Workers inherit the active model, share one generic type, and never receive `MAIN_SESSION_ID`.
 
 ```mermaid
 flowchart TD
@@ -127,12 +127,13 @@ Every subagent inherits the active session model and varies **only** reasoning l
 
 | Agent / Runtime | Subagent Spawn | Reasoning (`low \| high \| max`) | Mid-Run Messaging |
 | :--- | :--- | :--- | :--- |
+| **OMP (`oh-my-pi`)** | `task` tool with default generic agent (`async.enabled: true`) | `effort`: `lo` / `med` / `hi` (`task.enableEffort: true`, `task.maxEffort: max`) | Async completions (needs `task.maxRecursionDepth: 2`) |
 | **OpenCode / API harnesses** | Agent config / default subagent | `variant` / `reasoning` / `reasoning_effort` | Parent/session messaging API |
 | **Antigravity** | `define_subagent` + async `invoke_subagent` (`Model="inherit"`) | `REASONING:` brief header *(no per-call param)* | `send_message(Recipient, Message)` |
 | **Claude Code / Codex / Cursor** | Background task / default subagent (worktree if overlapping) | Reasoning/effort arg + `REASONING:` brief header | Mailbox / session message / callback |
 
 > [!NOTE]
-> If a runtime blocks depth-2 subagents or leaks child completions to the main session, run `deepswarm-orchestrator` as a detached sibling session and rely on the Main Session noise gate to suppress leaked interim wakes.
+> **OMP prerequisite:** enable 3-layer fan-out and non-blocking dispatch once via `omp config set task.maxRecursionDepth 2`, `omp config set task.enableEffort true`, `omp config set task.maxEffort max`, and `omp config set async.enabled true`. If another runtime blocks depth-2 subagents or leaks child completions to main, run `deepswarm-orchestrator` as a detached sibling session and rely on the Main Session noise gate.
 
 <details>
 <summary>Optional: dedicated custom agent wrappers (and why we don't ship <code>.agents/agents/</code>)</summary>

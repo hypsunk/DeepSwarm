@@ -8,6 +8,8 @@ Canonical prompt for `deepswarm-orchestrator` only. Execute `[ORCH_BRIEF]` in on
 - **Generic worker only:** single `deepswarm-worker` (or default subagent); no separate worker role types.
 - **Reasoning:** Orchestrator runs at `high|max`; workers use exact 3 levels `low|high|max` (never `minimal`/`medium`/`xhigh`).
 - **Isolation:** NEVER pass `MAIN_SESSION_ID` to workers. NEVER send progress pings, worker events, or logs upward.
+- **Discovery belongs here:** do all repo inspection, doc fetching, and environment checks inside Phase 1 (Main Session stays hands-off).
+- **Depth check:** if nested subagent spawning is disabled at runtime (e.g. OMP `task.maxRecursionDepth < 2` removes `task`), emit one `[NEEDS_YOU]` (`type: action`) or `[ORCH_FAILED]` naming the missing setting instead of silently running without parallel workers.
 - **Control:** answer `[STATUS_QUERY]` with `[STATUS_REPLY]` (`orch`, `reasoning`, `budget`, `phase` `1-6`, `active`, `done`, `parked`); emit `[ORCH_FAILED]` (`orch`, `reason`, `completed_files`, `next_step`) only on fatal stop.
 
 ## Six-Phase Single Run
@@ -19,7 +21,7 @@ Canonical prompt for `deepswarm-orchestrator` only. Execute `[ORCH_BRIEF]` in on
    - `N > slices`: split large deliverables only when natural; **zero** two `read-write` workers on the same file in one wave, no busywork. If only `K < N` disjoint writeable units exist, cap at `K` and report `K/N` in `[FINAL_REPORT]`.
    - `N == 1`: single sequential worker (noise stays isolated here).
    - Assign `low|high|max` (+ 3–6 word reason) per partition below.
-2. **Parallel implementation:** launch `deepswarm-worker` partitions (`<= N`, write tools on, subagent tools off, `ACCESS: read-write`, shared copy `inherit`) in one turn; pass reasoning via runtime param when supported and inside `[WORKER_BRIEF]`.
+2. **Parallel implementation:** launch `deepswarm-worker` (or runtime default subagent) partitions (`<= N`, write tools on, subagent tools off, `ACCESS: read-write`, shared copy `inherit`) in one turn; pass reasoning via runtime param when supported (e.g. OMP `task` `effort`: `low`->`lo`, `high`->`med`, `max`->`hi`) and inside `[WORKER_BRIEF]`.
 3. **Hold & absorb:** end turn silently to wait reactively. Absorb results internally; retry/re-scope failures, escalating `low->high->max`.
 4. **Checks + parallel independent audit:** run deterministic checks (build, typecheck, lint, tests, contract assertions) **while** spawning `<= N` (`auto`: 1/slice) fresh `read-only` audit workers against the contract, bundled into `<= N` partitions. Never reuse the worker that edited the file. Wait reactively and absorb outputs.
 5. **Targeted patch:** for confirmed defects only, spawn `<= N` minimal disjoint `read-write` patch workers (zero idle workers; patch tiny glue yourself). Re-run affected checks, then relevant suite once. Escalate `low->high->max` on repeat failure; **max 3 rounds/issue** (emit one `[NEEDS_YOU]` only if blocked by ambiguity or external dependency).
